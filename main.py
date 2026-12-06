@@ -1,34 +1,38 @@
-import os
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import os, requests
 from telegram import Update
-from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, filters
+from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
 
 TOKEN = os.environ.get("BOT_TOKEN")
 
-# Fake website for Render Free Web Service
-class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"Bot is running")
-    def log_message(self, *args):
-        pass
+def get_price(symbol):
+    mapping = {"BTC":"bitcoin","ETH":"ethereum","SOL":"solana","DOGE":"dogecoin","USDT":"tether","BNB":"binancecoin","XRP":"ripple","ADA":"cardano"}
+    coin = mapping.get(symbol.upper(), symbol.lower())
+    try:
+        r = requests.get(f"https://api.coingecko.com/api/v3/simple/price?ids={coin}&vs_currencies=usd", timeout=10)
+        price = r.json()[coin]["usd"]
+        return f"💰 {symbol.upper()} = ${price:,.2f}"
+    except:
+        return "❌ Coin not found. Try /price BTC"
 
-def keep_alive():
-    port = int(os.environ.get("PORT", 10000))
-    threading.Thread(target=lambda: HTTPServer(("0.0.0.0", port), Handler).serve_forever(), daemon=True).start()
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("Hi! 👋 I'm Japheth Crypto Bot.\n\nSend /price BTC to get Bitcoin price.\nSend /help for commands.")
 
-async def start(update: Update, context):
-    await update.message.reply_text("Hi")
+async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("Commands:\n/price BTC - Bitcoin price\n/price ETH - Ethereum price\n/price SOL - Solana price")
 
-async def reply(update: Update, context):
-    text = update.message.text
-    await update.message.reply_text(f"You said: {text}")
+async def price(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.message.reply_text("Use like this: /price BTC")
+        return
+    await update.message.reply_text(get_price(context.args[0]))
 
-keep_alive()
-app = ApplicationBuilder().token(TOKEN).build()
+async def echo(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(f"You said: {update.message.text}")
+
+app = Application.builder().token(TOKEN).build()
 app.add_handler(CommandHandler("start", start))
-app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, reply))
+app.add_handler(CommandHandler("help", help_cmd))
+app.add_handler(CommandHandler("price", price))
+app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, echo))
 print("Bot is running...")
 app.run_polling()
